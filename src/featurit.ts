@@ -25,6 +25,12 @@ export const FEATURIT_EVENTS = {
 export interface FeaturitSetup {
   tenantIdentifier: string;
   frontendApiKey: string;
+  /**
+   * Optional. Base URL of the API the SDK talks to, including the API version path
+   * (e.g. a relay proxy: "https://relay.example.com/api/v1"). The API key is appended by the SDK.
+   * When omitted or empty, the default FeaturIT URL for the tenant is used.
+   */
+  apiUrl?: string;
   enableAnalytics?: boolean;
   enableTracking?: boolean;
   sendBrowserInfo?: boolean;
@@ -63,6 +69,19 @@ function resolveFetch() {
   return undefined;
 }
 
+/**
+ * Trims whitespace and trailing slashes. An empty value means "not configured".
+ */
+function normalizeApiUrl(apiUrl?: string | null): string | undefined {
+  if (apiUrl === undefined || apiUrl === null) {
+    return undefined;
+  }
+
+  const normalized = apiUrl.trim().replace(/\/+$/, "");
+
+  return normalized === "" ? undefined : normalized;
+}
+
 export class Featurit extends EventEmitter {
   private readonly tenantIdentifier: string;
   private readonly frontendApiKey: string;
@@ -94,6 +113,7 @@ export class Featurit extends EventEmitter {
   constructor({
     tenantIdentifier,
     frontendApiKey,
+    apiUrl,
     enableAnalytics = false,
     enableTracking = false,
     sendBrowserInfo = false,
@@ -120,7 +140,10 @@ export class Featurit extends EventEmitter {
       refreshIntervalMinutes ?? DEFAULT_REFRESH_INTERVAL_MINUTES;
 
     this.apiClient = apiClient;
-    this.apiBaseUrl = `https://${this.tenantIdentifier}.featurit.com/api/v1/${this.frontendApiKey}`;
+    const baseUrl =
+      normalizeApiUrl(apiUrl) ??
+      `https://${this.tenantIdentifier}.featurit.com/api/v1`;
+    this.apiBaseUrl = `${baseUrl}/${this.frontendApiKey}`;
 
     this.isAnalyticsEnabled = enableAnalytics ?? false;
     this.sendAnalyticsIntervalMinutes =
