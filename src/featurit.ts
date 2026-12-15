@@ -25,6 +25,13 @@ export const FEATURIT_EVENTS = {
 export interface FeaturitSetup {
   tenantIdentifier: string;
   frontendApiKey: string;
+  /**
+   * Optional. Base URL of the API the SDK talks to, including the API version path
+   * (e.g. a relay proxy: "https://relay.example.com/api/v1"). The API key is appended by the SDK.
+   * When omitted or empty, the default FeaturIT URL for the tenant is used.
+   * Must be an absolute http or https URL with a host; otherwise the constructor throws an Error.
+   */
+  apiUrl?: string;
   enableAnalytics?: boolean;
   enableTracking?: boolean;
   sendBrowserInfo?: boolean;
@@ -63,6 +70,44 @@ function resolveFetch() {
   return undefined;
 }
 
+/**
+ * Trims whitespace and trailing slashes. An empty value means "not configured".
+ *
+ * @throws Error when the value is not an absolute http or https URL with a host.
+ */
+function normalizeApiUrl(apiUrl?: string | null): string | undefined {
+  if (apiUrl === undefined || apiUrl === null) {
+    return undefined;
+  }
+
+  const normalized = apiUrl.trim().replace(/\/+$/, "");
+
+  if (normalized === "") {
+    return undefined;
+  }
+
+  if (!isAbsoluteHttpUrl(normalized)) {
+    throw new Error(
+      'The API URL must be an absolute http or https URL, e.g. "https://relay.example.com/api/v1".',
+    );
+  }
+
+  return normalized;
+}
+
+function isAbsoluteHttpUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+
+    return (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      url.hostname !== ""
+    );
+  } catch (e) {
+    return false;
+  }
+}
+
 export class Featurit extends EventEmitter {
   private readonly tenantIdentifier: string;
   private readonly frontendApiKey: string;
@@ -94,6 +139,7 @@ export class Featurit extends EventEmitter {
   constructor({
     tenantIdentifier,
     frontendApiKey,
+    apiUrl,
     enableAnalytics = false,
     enableTracking = false,
     sendBrowserInfo = false,
@@ -120,7 +166,15 @@ export class Featurit extends EventEmitter {
       refreshIntervalMinutes ?? DEFAULT_REFRESH_INTERVAL_MINUTES;
 
     this.apiClient = apiClient;
-    this.apiBaseUrl = `https://${this.tenantIdentifier}.featurit.com/api/v1/${this.frontendApiKey}`;
+    const customApiUrl = normalizeApiUrl(apiUrl);
+    if (customApiUrl?.endsWith(`/${this.frontendApiKey}`)) {
+      console.warn(
+        "The API URL should not include the frontend API key: the SDK appends it.",
+      );
+    }
+    const baseUrl =
+      customApiUrl ?? `https://${this.tenantIdentifier}.featurit.com/api/v1`;
+    this.apiBaseUrl = `${baseUrl}/${this.frontendApiKey}`;
 
     this.isAnalyticsEnabled = enableAnalytics ?? false;
     this.sendAnalyticsIntervalMinutes =
