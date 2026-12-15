@@ -1,7 +1,6 @@
-import { Featurit } from "./featurit";
+import { Featurit, FeaturitSetup } from "./featurit";
 import { DefaultFeaturitUserContext } from "./default-featurit-user-context";
 import fetchMock from "jest-fetch-mock";
-// @ts-ignore
 import * as mockResponseWithoutContext from "../test/mockApiResponseWithoutContext.json";
 
 const API_KEY = "browser-key";
@@ -21,7 +20,10 @@ describe("Featurit apiUrl", () => {
     jest.clearAllTimers();
   });
 
-  function createFeaturit(apiUrl?: string, options: object = {}): Featurit {
+  function createFeaturit(
+    apiUrl?: string,
+    options: Partial<FeaturitSetup> = {},
+  ): Featurit {
     return new Featurit({
       tenantIdentifier: "test",
       frontendApiKey: API_KEY,
@@ -89,22 +91,32 @@ describe("Featurit apiUrl", () => {
     expect(urls).toContain(`${RELAY_URL}/people`);
   });
 
-  test("Tracking sent with sendBeacon goes to apiUrl.", async () => {
+  test("Tracking events and people sent with sendBeacon go to apiUrl.", async () => {
     const sendBeacon = jest.fn(() => true);
     window.navigator.sendBeacon = sendBeacon;
 
     const featurit = createFeaturit("http://localhost:8000/api/v1", {
       enableTracking: true,
+      featuritUserContext: new DefaultFeaturitUserContext(
+        "1111",
+        "2222",
+        "192.168.1.10",
+      ),
     });
+    featurit.trackPerson();
     featurit.track("TEST_EVENT");
 
     window.dispatchEvent(
       new PageTransitionEvent("pagehide", { persisted: true }),
     );
-    await Promise.resolve();
+    await jest.advanceTimersByTimeAsync(0);
 
     expect(sendBeacon).toHaveBeenCalledWith(
       `${RELAY_URL}/track`,
+      expect.any(String),
+    );
+    expect(sendBeacon).toHaveBeenCalledWith(
+      `${RELAY_URL}/people`,
       expect.any(String),
     );
   });
@@ -121,5 +133,36 @@ describe("Featurit apiUrl", () => {
 
     const urls = fetchMock.mock.calls.map((call) => String(call[0]));
     expect(urls).toContain(`${RELAY_URL}/analytics`);
+  });
+
+  test.each([
+    ["no scheme", "relay.example.com/api/v1"],
+    ["protocol-relative", "//relay.example.com/api/v1"],
+    ["unsupported scheme", "ftp://relay.example.com/api/v1"],
+    ["not a URL", "not a url"],
+  ])("An invalid apiUrl (%s) throws an error.", (_: string, apiUrl: string) => {
+    expect(() => createFeaturit(apiUrl)).toThrow(
+      "The API URL must be an absolute http or https URL",
+    );
+  });
+
+  test("apiUrl that already ends with the API key logs a warning.", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+
+    createFeaturit(`http://localhost:8000/api/v1/${API_KEY}`);
+
+    expect(warn).toHaveBeenCalledWith(
+      "The API URL should not include the frontend API key: the SDK appends it.",
+    );
+    warn.mockRestore();
+  });
+
+  test("A valid apiUrl does not log a warning.", () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+
+    createFeaturit("http://localhost:8000/api/v1");
+
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

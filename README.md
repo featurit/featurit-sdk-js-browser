@@ -211,6 +211,14 @@ const featurit = new Featurit({
 
 Analytics and tracking requests are sent to the same URL.
 If `apiUrl` is not set, or is an empty string, the default FeaturIT URL is used.
+The tenant identifier is still required with a custom API URL: it is the fallback when `apiUrl` is empty.
+
+The API URL must be an absolute `http` or `https` URL with a host; otherwise the constructor throws an `Error`.
+Do not include the frontend API key in it: the SDK appends it.
+
+Use `https://` in production: browsers block `http://` requests from `https://` pages (mixed content).
+The relay must expose the same routes as FeaturIT (`/feature-flags/segmented`, `/analytics`, `/track` and `/people`)
+and allow CORS requests from your site, because they are sent from the browser.
 
 ### Authors
 
