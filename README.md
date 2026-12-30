@@ -193,6 +193,32 @@ featurit.track("my-event-name", {
 featurit.flush();
 ```
 
+### Custom API URL (Relay Proxy)
+
+By default the SDK gets the flags from `https://my-tenant-subdomain.featurit.com/api/v1`.
+If you run a relay proxy, the SDK can get the flags from it.
+The URL must include the API version path; the SDK appends the frontend API key and the endpoint.
+
+```javascript
+const featurit = new Featurit({
+  tenantIdentifier: "my-tenant-subdomain",
+  frontendApiKey: "my-frontend-api-key",
+  apiUrl: "https://relay.example.com/api/v1",
+});
+
+// Flags: https://relay.example.com/api/v1/my-frontend-api-key/feature-flags/segmented
+```
+
+Analytics and tracking always go to FeaturIT, never to the API URL.
+
+If `apiUrl` is not set, or is an empty string, the default URL is used.
+The tenant identifier is still required with an API URL: analytics and tracking use it.
+
+The API URL must be an absolute `http` or `https` URL with a host; otherwise the constructor throws an `Error`.
+
+Use `https://` in production: browsers block `http://` requests from `https://` pages (mixed content).
+The relay must allow CORS requests from your site, because they are sent from the browser.
+
 ### Authors
 
 FeaturIT
