@@ -28,8 +28,9 @@ export interface FeaturitSetup {
   /**
    * Optional. Base URL the SDK asks for the flags, including the API version path
    * (e.g. a relay proxy: "https://relay.example.com/api/v1"). The API key is appended by the SDK.
+   * When it fails with a network error, a timeout or a 5xx, the SDK asks FeaturIT.
    * Analytics and tracking always go to FeaturIT.
-   * When omitted or empty, the default FeaturIT URL for the tenant is used.
+   * When omitted or empty, the SDK asks FeaturIT only.
    * Must be an absolute http or https URL with a host; otherwise the constructor throws an Error.
    */
   apiUrl?: string;
@@ -113,6 +114,9 @@ function isAbsoluteHttpUrl(value: string): boolean {
     return false;
   }
 }
+
+/** Body is undefined when the answer has no text(). */
+type ApiUrlAnswer = { response: any; body?: string };
 
 export class Featurit extends EventEmitter {
   private readonly tenantIdentifier: string;
@@ -313,9 +317,22 @@ export class Featurit extends EventEmitter {
 
   private async getFeatureFlagsFromAPI(): Promise<void> {
     const path = `/feature-flags/segmented?${this.contextAsQueryParams()}`;
+    let source = "the FeaturIT API";
 
     try {
-      const data = await this.requestFeatureFlags(path);
+      let answer: ApiUrlAnswer | undefined;
+
+      if (this.customApiBaseUrl !== undefined) {
+        answer = await this.askApiUrl(path);
+      }
+
+      if (answer !== undefined) {
+        source = `the API URL (status ${answer.response.status ?? "unknown"})`;
+      }
+
+      const data = await (answer !== undefined
+        ? this.readApiUrlAnswer(answer)
+        : this.askFeaturit(path));
 
       if (
         JSON.stringify(Object.fromEntries(this.featureFlags)) ==
@@ -340,14 +357,48 @@ export class Featurit extends EventEmitter {
       this.emit(FEATURIT_EVENTS.CHANGED, featureFlags);
     } catch (error: any) {
       console.error(
-        "There has been a problem requesting Feature Flags from the FeaturIT API.",
+        `There has been a problem requesting Feature Flags from ${source}.`,
       );
     }
   }
 
-  private async requestFeatureFlags(path: string): Promise<any> {
-    const baseUrl = this.customApiBaseUrl ?? this.featuritApiBaseUrl;
-    const response = await this.get(`${baseUrl}${path}`);
+  /**
+   * Asks the API URL (e.g. a relay proxy) for the flags. Returns undefined when it fails with a
+   * network error, a timeout or a 5xx: then FeaturIT must be asked.
+   * Any other answer is used as if it came from FeaturIT.
+   */
+  private async askApiUrl(path: string): Promise<ApiUrlAnswer | undefined> {
+    try {
+      const response = await this.get(`${this.customApiBaseUrl}${path}`);
+
+      // The answers of a custom apiClient may have no status, or json() but not text().
+      if (response.ok || response.status < 500) {
+        const hasText = typeof response.text === "function";
+
+        return {
+          response,
+          body: hasText ? await response.text() : undefined,
+        };
+      }
+    } catch (error: any) {
+      // The API URL cannot be reached, or its answer was cut: ask FeaturIT.
+    }
+
+    return undefined;
+  }
+
+  private async readApiUrlAnswer(answer: ApiUrlAnswer): Promise<any> {
+    if (!answer.response.ok) {
+      throw new Error("Server Error");
+    }
+
+    return answer.body === undefined
+      ? answer.response.json()
+      : JSON.parse(answer.body);
+  }
+
+  private async askFeaturit(path: string): Promise<any> {
+    const response = await this.get(`${this.featuritApiBaseUrl}${path}`);
 
     if (!response.ok) {
       throw new Error("Server Error");

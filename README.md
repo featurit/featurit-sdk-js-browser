@@ -196,7 +196,7 @@ featurit.flush();
 ### Custom API URL (Relay Proxy)
 
 By default the SDK gets the flags from `https://my-tenant-subdomain.featurit.com/api/v1`.
-If you run a relay proxy, the SDK can get the flags from it.
+If you run a relay proxy, the SDK can get the flags from it and fall back to FeaturIT when the relay fails.
 The URL must include the API version path; the SDK appends the frontend API key and the endpoint.
 
 ```javascript
@@ -206,13 +206,18 @@ const featurit = new Featurit({
   apiUrl: "https://relay.example.com/api/v1",
 });
 
-// Flags: https://relay.example.com/api/v1/my-frontend-api-key/feature-flags/segmented
+// Flags: https://relay.example.com/api/v1/my-frontend-api-key/feature-flags/segmented,
+// then FeaturIT if the relay fails.
 ```
 
-Analytics and tracking always go to FeaturIT, never to the API URL.
+- The SDK always asks the API URL first.
+- A network error, a timeout or a `5xx` from the API URL: the SDK asks FeaturIT.
+- A `4xx` from the API URL: the SDK keeps the last flags it stored, without asking FeaturIT.
+- When the API URL does not answer, each refresh waits for the timeout of the browser before asking FeaturIT.
+- Analytics and tracking always go to FeaturIT, never to the API URL.
 
-If `apiUrl` is not set, or is an empty string, the default URL is used.
-The tenant identifier is still required with an API URL: analytics and tracking use it.
+If `apiUrl` is not set, or is an empty string, the SDK asks FeaturIT only.
+The tenant identifier is still required with an API URL: FeaturIT is the fallback, and analytics and tracking use it.
 
 The API URL must be an absolute `http` or `https` URL with a host; otherwise the constructor throws an `Error`.
 
